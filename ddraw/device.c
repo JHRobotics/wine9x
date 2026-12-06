@@ -1361,9 +1361,16 @@ static HRESULT WINAPI d3d_device1_SetMatrix(IDirect3DDevice *iface,
         wined3d_device_set_transform(This->wined3d_device,
                 WINED3D_TS_VIEW, (struct wined3d_matrix *)D3DMatrix);
 
+    /* As in SetTransform: viewport_activate() rebuilds the projection from legacy_projection. */
     if (D3DMatHandle == This->proj)
+    {
+        D3DMATRIX projection;
+
+        multiply_matrix_ddraw(&projection, &This->legacy_clipspace, D3DMatrix);
         wined3d_device_set_transform(This->wined3d_device,
-                WINED3D_TS_PROJECTION, (struct wined3d_matrix *)D3DMatrix);
+                WINED3D_TS_PROJECTION, (struct wined3d_matrix *)&projection);
+        This->legacy_projection = *D3DMatrix;
+    }
 
     wined3d_mutex_unlock();
 
