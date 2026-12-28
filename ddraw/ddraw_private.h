@@ -66,7 +66,8 @@ struct FvfToDecl
 #define DDRAW_OVERLAY_MAX_STRETCH   32000
 
 #define DDRAW_WINED3D_FLAGS     (WINED3D_LEGACY_DEPTH_BIAS | WINED3D_VIDMEM_ACCOUNTING \
-        | WINED3D_RESTORE_MODE_ON_ACTIVATE | WINED3D_FOCUS_MESSAGES | WINED3D_PIXEL_CENTER_INTEGER)
+        | WINED3D_RESTORE_MODE_ON_ACTIVATE | WINED3D_FOCUS_MESSAGES | WINED3D_PIXEL_CENTER_INTEGER \
+        | WINED3D_CHILD_WINDOW)
 
 enum ddraw_device_state
 {
@@ -225,6 +226,7 @@ void ddraw_surface_init(struct ddraw_surface *surface, struct ddraw *ddraw, stru
 ULONG ddraw_surface_release_iface(struct ddraw_surface *This) DECLSPEC_HIDDEN;
 HRESULT ddraw_surface_update_frontbuffer(struct ddraw_surface *surface,
         const RECT *rect, BOOL read) DECLSPEC_HIDDEN;
+void ddraw_surface_follow_clipper_window(struct ddraw_surface *surface) DECLSPEC_HIDDEN;
 
 static inline struct ddraw_surface *impl_from_IDirect3DTexture(IDirect3DTexture *iface)
 {
@@ -390,6 +392,8 @@ struct ddraw_clipper
     HWND window;
     HRGN region;
     BOOL initialized;
+    /* The primary surface the clipper is set on, if any: its swapchain follows SetHWnd. */
+    struct ddraw_surface *primary;
 };
 
 HRESULT ddraw_clipper_init(struct ddraw_clipper *clipper) DECLSPEC_HIDDEN;

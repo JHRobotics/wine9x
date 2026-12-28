@@ -1241,6 +1241,10 @@ enum wined3d_display_rotation
 #define WINED3D_HANDLE_RESTORE                                  0x00000040
 #define WINED3D_PIXEL_CENTER_INTEGER                            0x00000080
 #define WINED3D_LEGACY_FFP_LIGHTING                             0x00000100
+#define WINED3D_CHILD_WINDOW                                    0x00000200
+
+/* The window class of WineD3D's own windows, the child window of WINED3D_CHILD_WINDOW among them. */
+#define WINED3D_WINDOW_CLASS_NAME                               "WineD3D_OpenGL"
 
 #define WINED3D_RESZ_CODE                                       0x7fa05000
 
@@ -2515,6 +2519,7 @@ HRESULT __cdecl wined3d_swapchain_get_gamma_ramp(const struct wined3d_swapchain 
 void * __cdecl wined3d_swapchain_get_parent(const struct wined3d_swapchain *swapchain);
 void __cdecl wined3d_swapchain_get_desc(const struct wined3d_swapchain *swapchain,
         struct wined3d_swapchain_desc *desc);
+HRESULT __cdecl wined3d_swapchain_wait_for_vblank(struct wined3d_swapchain *swapchain, unsigned int interval);
 HRESULT __cdecl wined3d_swapchain_get_raster_status(const struct wined3d_swapchain *swapchain,
         struct wined3d_raster_status *raster_status);
 ULONG __cdecl wined3d_swapchain_incref(struct wined3d_swapchain *swapchain);

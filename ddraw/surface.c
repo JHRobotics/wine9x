@@ -1334,6 +1334,20 @@ static HRESULT WINAPI DECLSPEC_HOTPATCH ddraw_surface1_Unlock(IDirectDrawSurface
 }
 
 static void ddraw_surface_show_overlay(struct ddraw_surface *overlay);
+#define DDRAW_FLIP_INTERVAL_MASK  0x07000000
+#define DDRAW_FLIP_INTERVAL_SHIFT 24
+
+/* A flip of the primary waits for the vertical blank unless DDFLIP_NOVSYNC; DDFLIP_INTERVALn waits n blanks. */
+static void ddraw_surface_flip_wait_for_vblank(struct ddraw_surface *surface, DWORD flags)
+{
+    unsigned int interval = (flags & DDRAW_FLIP_INTERVAL_MASK) >> DDRAW_FLIP_INTERVAL_SHIFT;
+
+    if ((flags & DDFLIP_NOVSYNC) || !surface->ddraw->wined3d_swapchain)
+        return;
+    if (!interval)
+        interval = 1;
+    wined3d_swapchain_wait_for_vblank(surface->ddraw->wined3d_swapchain, interval);
+}
 
 static HRESULT WINAPI DECLSPEC_HOTPATCH ddraw_surface7_Flip(IDirectDrawSurface7 *iface,
         IDirectDrawSurface7 *src, DWORD flags)
@@ -1439,7 +1453,7 @@ static HRESULT WINAPI DECLSPEC_HOTPATCH ddraw_surface7_Flip(IDirectDrawSurface7 
     wined3d_resource_set_parent(wined3d_texture_get_resource(texture), ddraw_texture);
     src_impl->wined3d_texture = texture;
 
-    if (flags)
+    if (flags & ~(DDFLIP_WAIT | DDFLIP_NOVSYNC | DDRAW_FLIP_INTERVAL_MASK))
     {
         static UINT once;
         if (!once++)
@@ -1449,7 +1463,10 @@ static HRESULT WINAPI DECLSPEC_HOTPATCH ddraw_surface7_Flip(IDirectDrawSurface7 
     }
 
     if (dst_impl->surface_desc.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE)
+    {
+        ddraw_surface_flip_wait_for_vblank(dst_impl, flags);
         hr = ddraw_surface_update_frontbuffer(dst_impl, NULL, FALSE);
+    }
     else if (dst_impl->surface_desc.ddsCaps.dwCaps & DDSCAPS_OVERLAY)
     {
         /* The front of the chain holds the new picture now; a failed drawing does not fail the Flip. */
@@ -4579,13 +4596,38 @@ static HRESULT WINAPI ddraw_surface1_GetClipper(IDirectDrawSurface *iface, IDire
  *  DD_OK on success
  *
  *****************************************************************************/
+/* The primary's swapchain draws into its clipper's window, or into the Direct3D window without one: after SetClipper, and after SetHWnd on
+ * the clipper set on it -- the Video Mixing Renderer 7 hands a player's new video window to the same clipper. Under the wined3d mutex. */
+void ddraw_surface_follow_clipper_window(struct ddraw_surface *surface)
+{
+    HWND clipper_window = NULL;
+
+    if (!(surface->surface_desc.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE) || !surface->ddraw->wined3d_swapchain)
+    {
+        return;
+    }
+    if (surface->clipper)
+    {
+        clipper_window = surface->clipper->window;
+    }
+    if (clipper_window)
+    {
+        wined3d_swapchain_set_window(surface->ddraw->wined3d_swapchain, clipper_window);
+        ddraw_set_swapchain_window(surface->ddraw, clipper_window);
+    }
+    else
+    {
+        wined3d_swapchain_set_window(surface->ddraw->wined3d_swapchain, surface->ddraw->d3d_window);
+        ddraw_set_swapchain_window(surface->ddraw, surface->ddraw->dest_window);
+    }
+}
+
 static HRESULT WINAPI ddraw_surface7_SetClipper(IDirectDrawSurface7 *iface,
         IDirectDrawClipper *iclipper)
 {
     struct ddraw_surface *This = impl_from_IDirectDrawSurface7(iface);
     struct ddraw_clipper *clipper = unsafe_impl_from_IDirectDrawClipper(iclipper);
     struct ddraw_clipper *old_clipper = This->clipper;
-    HWND clipWindow;
 
     TRACE("iface %p, clipper %p.\n", iface, iclipper);
 
@@ -4601,26 +4643,19 @@ static HRESULT WINAPI ddraw_surface7_SetClipper(IDirectDrawSurface7 *iface,
     if (clipper != NULL)
         IDirectDrawClipper_AddRef(iclipper);
     if (old_clipper)
-        IDirectDrawClipper_Release(&old_clipper->IDirectDrawClipper_iface);
-
-    if ((This->surface_desc.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE) && This->ddraw->wined3d_swapchain)
     {
-        clipWindow = NULL;
-        if(clipper) {
-            IDirectDrawClipper_GetHWnd(iclipper, &clipWindow);
-        }
-
-        if (clipWindow)
+        if (old_clipper->primary == This)
         {
-            wined3d_swapchain_set_window(This->ddraw->wined3d_swapchain, clipWindow);
-            ddraw_set_swapchain_window(This->ddraw, clipWindow);
+            old_clipper->primary = NULL;
         }
-        else
-        {
-            wined3d_swapchain_set_window(This->ddraw->wined3d_swapchain, This->ddraw->d3d_window);
-            ddraw_set_swapchain_window(This->ddraw, This->ddraw->dest_window);
-        }
+        IDirectDrawClipper_Release(&old_clipper->IDirectDrawClipper_iface);
     }
+    if (clipper && (This->surface_desc.ddsCaps.dwCaps & DDSCAPS_PRIMARYSURFACE))
+    {
+        clipper->primary = This;
+    }
+
+    ddraw_surface_follow_clipper_window(This);
 
     wined3d_mutex_unlock();
 
@@ -5908,7 +5943,13 @@ static void STDMETHODCALLTYPE ddraw_surface_wined3d_object_destroyed(void *paren
     list_remove(&surface->surface_list_entry);
 
     if (surface->clipper)
+    {
+        if (surface->clipper->primary == surface)
+        {
+            surface->clipper->primary = NULL;
+        }
         IDirectDrawClipper_Release(&surface->clipper->IDirectDrawClipper_iface);
+    }
 
     if (surface == surface->ddraw->primary)
         surface->ddraw->primary = NULL;
