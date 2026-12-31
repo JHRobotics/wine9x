@@ -1515,7 +1515,7 @@ void wined3d_swapchain_activate(struct wined3d_swapchain *swapchain, BOOL activa
     
     /* HACK */
     MEMORY_BASIC_INFORMATION meminfo;
-    if(VirtualQuery(device, &meminfo, sizeof(struct wined3d_device)) == 0) return;
+    if(VirtualQuery(device, &meminfo, sizeof(meminfo)) == 0) return;
     if (meminfo.State != MEM_COMMIT || meminfo.Protect == PAGE_NOACCESS) return;
     /* JH: this HACK check accessibility of memory page with "device" struct...
      *     BUT this is very BAD idea, how solve race condition!
